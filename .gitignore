@@ -1,0 +1,7 @@
+# Ignorar tudo
+*
+# Exceto os arquivos do projeto
+!.gitignore
+!README.md
+!docker-compose.yaml
+!run.bat

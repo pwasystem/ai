@@ -1,0 +1,93 @@
+name: AI
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    runtime: nvidia
+    ports:
+      - "11434:11434"
+    volumes:
+      - ./ollama:/root/.ollama
+    environment:
+    - NVIDIA_VISIBLE_DEVICES=all
+    - OLLAMA_KEEP_ALIVE=24h
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    networks:
+      - ai-network
+
+  searxng:  
+    image: searxng/searxng:latest
+    container_name: searxng
+    ports:
+      - "8080:8080"
+    volumes:      
+      - ./searxng:/etc/searxng
+    networks:
+      - ai-network
+
+  comfyui:
+    image: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel
+    container_name: comfyui
+    runtime: nvidia
+    networks:
+      - ai-network
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+    ports:
+      - "8188:8188"
+    volumes:
+      - ./comfyui:/usr/src/app
+    working_dir: /usr/src/app
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    command: >
+      sh -c "apt-get update && apt-get install -y git wget &&
+             if [ ! -f 'main.py' ]; then
+               echo 'Clonando repositório oficial...' &&
+               git clone https://github.com /tmp/repo &&
+               cp -rn /tmp/repo/. . &&
+               rm -rf /tmp/repo;
+             fi &&
+             pip install --no-cache-dir -r requirements.txt &&
+             python3 main.py --listen 0.0.0.0 --highvram"
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: webui
+    ports:
+      - "80:8080"
+    volumes:
+      - ./open-webui:/app/backend/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - ai-network
+    depends_on:
+      - ollama
+      - searxng
+      - comfyui  
+    environment:
+      - ENABLE_RAG_WEB_SEARCH=True
+      - RAG_WEB_SEARCH_ENGINE=searxng
+      - SEARXNG_QUERY_URL=http://searxng:8080/search?q=<query>
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - COMFYUI_BASE_URL=http://comfyui:8188
+      - ENABLE_IMAGE_GENERATION=True
+      - IMAGE_GENERATION_ENGINE=comfyui
+      - COMFYUI_MODEL=v1-5-pruned-emaonly.safetensors
+
+networks:
+  ai-network:
+    driver: bridge
